@@ -752,7 +752,8 @@ def ofac_vessels_to_payload(df: pd.DataFrame) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     if df.empty:
         return records
-    # Lazy import: ship_risk_attach imports normalize_* from this module.
+    # Lazy import: ship_risk_attach / ship_position_attach import normalize_* here.
+    from ship_position_attach import position_payload_fields
     from ship_risk_attach import risk_payload_fields
 
     for _, row in df.iterrows():
@@ -776,6 +777,7 @@ def ofac_vessels_to_payload(df: pd.DataFrame) -> list[dict[str, Any]]:
                 "remarks": None if pd.isna(row.get("remarks")) else row.get("remarks"),
                 "publishDate": None if pd.isna(row.get("publish_date")) else str(row.get("publish_date")),
                 **risk_payload_fields(row),
+                **position_payload_fields(row),
             }
         )
     return records
@@ -795,6 +797,7 @@ def query_ofac_vessels(
     rows are returned (Swagger UI). Full list for curl / frontend / MCP.
     """
     # Lazy import avoids cycle with ship_risk_attach → sanctions.normalize_*.
+    from ship_position_attach import attach_positions, position_count
     from ship_risk_attach import attach_risk_ratings, risk_counts
 
     engine = engine or get_pg_engine()
@@ -814,6 +817,11 @@ def query_ofac_vessels(
             df["risk_rating"] = "GREEN"
             df["risk_score"] = 0
             df["risk_reason"] = "none"
+    # Last-known AIS position (Class A + B); never fails the request.
+    try:
+        df = attach_positions(df, engine)
+    except Exception:
+        logger.warning("OFAC list position attach failed — null positions", exc_info=True)
     risk = risk_counts(df)
     return {
         "imo": normalize_imo(imo),
@@ -825,5 +833,6 @@ def query_ofac_vessels(
         "message": SWAGGER_SAMPLE_MESSAGE if sampled else None,
         "risk_red_count": risk["risk_red_count"],
         "risk_amber_count": risk["risk_amber_count"],
+        "position_count": position_count(df),
         "vessels": ofac_vessels_to_payload(df),
     }

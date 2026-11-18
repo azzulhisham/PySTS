@@ -1692,6 +1692,63 @@
           },
           "riskReason": {
             "type": "string"
+          },
+          "latitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Last-known AIS latitude (decimal degrees). Null if missing or sentinel 91."
+          },
+          "longitude": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Last-known AIS longitude (decimal degrees). Null if missing or sentinel 181."
+          },
+          "cog": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Course over ground (degrees). Null if 360 / not available."
+          },
+          "sog": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Speed over ground (knots). Null if 102.3 / not available."
+          },
+          "rot": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "Rate of turn (deg/min). Null if abs(rot) >= 731."
+          },
+          "trueHeading": {
+            "type": "number",
+            "format": "double",
+            "nullable": true,
+            "description": "True heading (degrees). Null if 511 / not available."
+          },
+          "positionTs": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "UTC ISO timestamp of the last-known AIS fix. Frontend may grey out stale positions."
+          },
+          "navStatus": {
+            "type": "integer",
+            "nullable": true
+          },
+          "navStatusDesc": {
+            "type": "string",
+            "nullable": true,
+            "description": "Null for Class B when the stored description is empty."
+          },
+          "positionClass": {
+            "type": "string",
+            "nullable": true,
+            "enum": ["A", "B"],
+            "description": "Which last-known table supplied the position (newer ts wins if both)."
           }
         }
       },
@@ -1715,6 +1772,10 @@
           "riskAmberCount": {
             "type": "integer",
             "description": "Listed vessels in this response with identity riskRating AMBER."
+          },
+          "positionCount": {
+            "type": "integer",
+            "description": "Listed vessels in this response with a usable latitude and longitude."
           },
           "totalCount": {
             "type": "integer",

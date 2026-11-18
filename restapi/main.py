@@ -847,6 +847,7 @@ def get_sanctions_list():
             "mmsi": result["mmsi"],
             "riskRedCount": result["risk_red_count"],
             "riskAmberCount": result["risk_amber_count"],
+            "positionCount": result.get("position_count", 0),
             "vessels": result["vessels"],
         }
         return jsonify(json_for_client(payload, ["vessels"])), 200
