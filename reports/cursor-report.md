@@ -1,11 +1,10 @@
-# Deploy: suspected-anchoring harbour context + confirmed-stop elapsed
+# Deploy: AIS position fields on `/mantis/sanctions`
 
-**Date (UTC):** 2026-11-06  
-**Approver:** Zulhisham  
+**Date (UTC):** 2026-11-18  
 **Branch:** `main`  
-**Feature commit:** `32ba658492764f85b748a3c7f8c4a63d639d623f`  
-**Push:** `4e0f6df..32ba658` → `origin/main` (no GitHub Actions / no auto-deploy)  
-**Prior prepare report archived as:** [`suspected-anchoring-enrichment-prepare-2026-11-06.md`](suspected-anchoring-enrichment-prepare-2026-11-06.md)
+**Feature commit:** `4e0a5f8a2b7b019f8b11facd168ee18cdd40b7e3`  
+**Push:** `badc597..4e0a5f8` → `origin/main`  
+**Prior report archived as:** [`suspected-anchoring-enrichment-deploy-2026-11-06.md`](suspected-anchoring-enrichment-deploy-2026-11-06.md)
 
 ---
 
@@ -13,164 +12,196 @@
 
 | Item | Result |
 |------|--------|
-| Scope | Additive harbour labels + elapsed **since stop confirmation** only |
-| Host | **srv-01** `10.10.20.201` only |
+| Scope | Additive last-known AIS position (Class A + B) on sanctions vessels |
+| Host | **srv-01** only |
 | Service restarted | **only** `ais_mantis_api` |
 | srv-dp / detectors | **Not touched** |
-| Rollback | **Not required** |
-| Frontend / legal boundary validation | **Still pending** |
-
-Duration wording: fields are **elapsed since stop confirmation** (`tsstop`→`tscurrent`), capped at last AIS observation — **not** exact total time stationary.
+| DDL / pnav writes | **None** (read-only batched lookups) |
+| Rollback | Available (backup path below) |
 
 ---
 
-## 2. Pre-deploy
+## 2. Files changed
 
-| Check | Result |
-|-------|--------|
-| `git fetch` | `origin/main` unchanged relative to local tip before push (local was ahead by STS commits + this feature) |
-| Conflicts / unexpected scope | None — enrichment diffs limited to API enrichment files |
-| PySTS polygons | `data/polygons/src/{ports,terminals,berths}.geojson` present; resolve via `_default_poly_dir()` under PySTS — **no PyVAM** |
-| Server polygons | Already at `/home/srvadmin/py/mantis/data/polygons/src/` — SHA-256 **match** local; not recopied |
-| Auto-deploy on push | **None** (no `.github/workflows`) |
+| File | Role |
+|------|------|
+| `restapi/ship_position_attach.py` | **New** — clean sentinels, merge A/B by newer `ts`, 60s cache, 10s `statement_timeout`, attach + payload helpers |
+| `restapi/sanctions.py` | Call `attach_positions` / `position_payload_fields` / `position_count` (never fail request) |
+| `restapi/main.py` | Expose top-level `positionCount` |
+| `restapi/static/swagger.json` | Document position fields + `positionCount` |
+| `restapi/tests/test_sanctions_position.py` | **New** — mapping, A/B merge, sentinels, failure fallback, field order |
 
-### Tests (actual)
+---
+
+## 3. Tests
 
 ```text
-pytest restapi/tests/test_illegal_anchoring_enrichment.py \
-       restapi/tests/test_port_areas.py \
-       restapi/tests/test_ship_risk_phase{2,3,4,5}.py
-→ 54 passed
+pytest -q restapi/tests/test_sanctions_position.py  → 10 passed
+pytest -q restapi/tests                               → 163 passed, 3 warnings
 ```
-
-Includes new regressions:
-
-| Case | Result |
-|------|--------|
-| Reopened stop does not inherit prior elapsed | pass |
-| Payload rows isolate short vs long stop | pass |
-| After resumption, null `tsstop` → unknown (not prior hours) | pass |
-| Prior harbour / selection / provenance cases | pass |
 
 ---
 
-## 3. Commit / push evidence
+## 4. Commit / push
 
 | Step | Evidence |
 |------|----------|
-| Commit | `32ba658` — *Add suspected-anchoring harbour context and confirmed-stop elapsed.* |
-| Files in commit | `illegal_anchoring.py`, `port_areas.py`, `main.py`, `mantis_overview.py`, `swagger.json`, `test_illegal_anchoring_enrichment.py`, `mantis-detection.md`, prepare report + prior STS deploy archive |
-| Push | `git push origin main` → `4e0f6df..32ba658` |
-| Also pushed (already deployed earlier) | STS 100 m commits `3cf5533`, `ca6c8df` (remote sync only) |
+| Commit | `4e0a5f8` — *Add last-known AIS positions to /mantis/sanctions payload.* |
+| Files in commit | 5 files listed above (`+752 / −1`) |
+| Push | `git push origin HEAD` → `badc597..4e0a5f8` |
 
 ---
 
-## 4. Deployed manifest (srv-01)
+## 5. Deploy (srv-01)
 
-| Artifact | Live path | Action |
-|----------|-----------|--------|
-| `illegal_anchoring.py` | `/home/srvadmin/py/mantis/illegal_anchoring.py` | replaced |
-| `port_areas.py` | `/home/srvadmin/py/mantis/port_areas.py` | replaced |
-| `main.py` | `/home/srvadmin/py/mantis/main.py` | replaced |
-| `mantis_overview.py` | `/home/srvadmin/py/mantis/mantis_overview.py` | replaced |
-| `static/swagger.json` | `/home/srvadmin/py/mantis/static/swagger.json` | replaced |
-| `ports.geojson` | `…/mantis/data/polygons/src/ports.geojson` | verified match — not recopied |
-| `terminals.geojson` | `…/mantis/data/polygons/src/terminals.geojson` | verified match — not recopied |
-| `berths.geojson` | `…/mantis/data/polygons/src/berths.geojson` | verified match — not recopied |
-| `DEPLOYED_COMMIT.txt` | `/home/srvadmin/py/mantis/DEPLOYED_COMMIT.txt` | `32ba658…` |
+| Item | Value |
+|------|--------|
+| Live tree | `/home/srvadmin/py/mantis` |
+| Backup | `/home/srvadmin/py/backup-20261118-023926/` (`code/` + `static/` + `PRE_DEPLOY.txt`) |
+| Unit restarted | **only** `ais_mantis_api` |
+| PID | `3045481` → `74288` |
+| `DEPLOYED_COMMIT.txt` | `4e0a5f8…` / `BACKUP=backup-20261118-023926` |
 
-WorkingDirectory: `/home/srvadmin/py/mantis` → polygon loader finds `data/polygons/src` beside the API tree.
-
-### Checksums (after)
+### Copied artifacts (SHA-256 match local)
 
 | File | SHA-256 |
 |------|---------|
-| illegal_anchoring.py | `1991a1857c0118949aa39ec780d08088de6efb61d81b34cfef7e5a3129ff8c9f` |
-| port_areas.py | `263e61e80c28ffea663c81bd9324666a0359f252b37159d948b6e0a1fa7a64a5` |
-| main.py | `c184f77f9d41944214da200481f1ed15008a1895c0e296f22a0201d4d27b2169` |
-| mantis_overview.py | `4408b367173d360a6b25b7d2e6eccb09f5c21306f4fd3ff52d69098d7921366c` |
-| swagger.json | `0fead71636fa02be045a2e61c4e5b6286a4318fcce7872e4e48ffedd0347f501` |
-| berths.geojson | `c3c70780d2c70ef9e94ae413bd1aa1121f575cc80789895707e4c6ff2206bf6d` |
-| ports.geojson | `c87490210b472b6b64ecad2ea18c94d4ad290bba6aab30cc37d777ede48ffd48` |
-| terminals.geojson | `ddbbfda0a23b23a4e320c018c28f94e00616208dcdf8f1a623c510b31527e3ed` |
+| `ship_position_attach.py` | `e8a21f9a128937366fa1b62358257c55fd69e241d4188dc8c31224e90cc5e358` |
+| `sanctions.py` | `f8bb587a8eda749710c2c74f9bcb934dfd85464f4e7544016563b498eb2c52dd` |
+| `main.py` | `9c23fc6d335e2eeccbd4eafd290d9774a3d032ab37f23611c54d9adb782d8f21` |
+| `static/swagger.json` | `d52de88c0d0792ee7d148c4b3511848006f758ae5a35998991717d6c52a46197` |
 
-### Backup
+Import check on server: **IMPORT_OK**.
 
-| Item | Path |
-|------|------|
-| Backup root | `/home/srvadmin/py/backup-20261106-123811/` |
-| Code | `…/code/{illegal_anchoring,port_areas,main,mantis_overview}.py` |
-| Swagger | `…/static/swagger.json` |
-| Polygon SHA record | `…/polygons/SHA256_LIVE.txt` |
-| Pre-deploy stamp | `PRE_DEPLOY_UTC=2026-11-06T12:38:13Z` |
+### Untouched units (PIDs unchanged)
 
-Syntax: `py_compile` + swagger JSON parse + import check before activation — **OK**.
-
----
-
-## 5. Restart
-
-| Unit | Before PID | After PID |
-|------|------------|-----------|
-| **ais_mantis_api** | 3009449 | **3045481** |
-| ais_sts_shadow | 1824023 | 1824023 (unchanged) |
-| ais_tss_reporting | 2809648 | 2809648 (unchanged) |
-| pyvam-api | 2177790 | 2177790 (unchanged) |
-| ais_tss_analyzer | 840639 | 840639 (unchanged) |
-
-srv-dp: not contacted for this change.
+| Unit | PID |
+|------|-----|
+| `ais_sts_shadow` | 1824023 |
+| `ais_sts_vesselzone` | 1829224 |
+| `ais_tss_reporting` | 2809648 |
+| `pyvam-api` | 2177790 |
 
 ---
 
 ## 6. Verification
 
+### Timing (handler `query_ofac_vessels` on srv-01)
+
+| Phase | Seconds |
+|-------|---------|
+| After deploy (cold) | **1.471** |
+| After deploy (warm / cache) | **1.180** |
+| Root `GET /` before restart | 401 in ~0.001 s |
+| Root `GET /` first hit after restart | 401 in ~8.3 s (gunicorn cold) |
+
+Full HTTP latency before deploy was not measured (no pre-hit of `/mantis/sanctions`).
+
+### Counts
+
+| Metric | Value |
+|--------|-------|
+| `total_count` / `returned_count` | **1959** (list grew vs older ~1940 docs) |
+| `positionCount` / usable lat+lon | **159** |
+| Class A | **158** |
+| Class B | **1** |
+| Field order | `riskReason` then position fields — **OK** |
+
+### Spot-check vs `ais_position` / `ais_positionb` (3 ships)
+
+All three matched lat/lon/class/ts:
+
+| MMSI | Class | Match |
+|------|-------|-------|
+| 273616040 | A | yes |
+| 352005939 | A | yes |
+| 352001387 | A | yes |
+
+### Other MANTIS modules (post-deploy, same process tree)
+
 | Check | Result |
 |-------|--------|
-| Unit active | **active** |
-| Startup | gunicorn listen `:8085`; workers booted |
-| Polygon load | `polygons loaded ports=780 terminals=552 berths=1737; port areas built=923; ports skipped=90` (both workers) |
-| Traceback / CRITICAL in restart window | **none** observed |
-| `GET /mantis/illegal-anchoring` no token | **401** `{"message":"Unauthorized"}` |
-| `GET /mantis/sts-activities` no token | **401** |
-| Swagger additive fields | `stopStartedAt`, `lastObservedAt`, `stoppedElapsedHours`, `stopElapsedStatus`, `inPortArea`, `berthName`, `polygonProvenance`, `berthCount` present |
-| Swagger duration wording | documents **not** exact total time stationary |
-| STS 100 m description still present | **yes** |
-| Authenticated payload field values | **Unverified** (no JWT minted per safety rules) |
-| End-to-end map/UI display | **Unverified** — frontend pending |
+| `load_dark_candidates` | OK — 575 rows, ~1.7 s |
+| `load_active_high_score_observations` | OK — 92 rows, ~0.03 s |
+| Unauthenticated `/mantis/sanctions` + `/mantis/polygons` | **401** (auth still enforced) |
+| Journal Tracebacks (2 min window) | **0** |
+
+### HTTP JWT
+
+**Skipped.** No existing Bearer JWT file was available locally; per instructions a new token was **not** minted. Handler + DB spot-checks above cover payload shape and position correctness.
 
 ---
 
-## 7. Rollback (available; not executed)
+## 7. Sample JSON (frontend)
+
+Class A (usable position):
+
+```json
+{
+  "vesselName": "AKADEMIK GUBKIN",
+  "imo": "9842190",
+  "mmsi": "273616040",
+  "riskRating": "RED",
+  "riskScore": 100,
+  "riskReason": "sanctions match (SDN)",
+  "latitude": 2.9540216666666668,
+  "longitude": 105.22618666666666,
+  "cog": 33.2,
+  "sog": 12.0,
+  "rot": 0.0,
+  "trueHeading": 31.0,
+  "positionTs": "2025-12-14T21:10:57.463000+00:00",
+  "navStatus": 0,
+  "navStatusDesc": "Under way using engine",
+  "positionClass": "A"
+}
+```
+
+Class B (empty nav description → null nav fields):
+
+```json
+{
+  "vesselName": "MALILI",
+  "imo": "9179921",
+  "mmsi": "525018442",
+  "riskRating": "RED",
+  "latitude": 1.695385,
+  "longitude": 101.44270833333333,
+  "cog": 0.0,
+  "sog": 0.0,
+  "rot": 0.0,
+  "trueHeading": null,
+  "positionTs": "2026-08-14T23:48:03.315000+00:00",
+  "navStatus": null,
+  "navStatusDesc": null,
+  "positionClass": "B"
+}
+```
+
+No position (MMSI present, not in last-known tables): all position fields `null`, existing risk fields unchanged.
+
+Top-level response also includes `positionCount` (camelCase in HTTP JSON).
+
+---
+
+## 8. Rollback
 
 ```bash
-BK=/home/srvadmin/py/backup-20261106-123811
-cp -a $BK/code/illegal_anchoring.py /home/srvadmin/py/mantis/illegal_anchoring.py
-cp -a $BK/code/port_areas.py /home/srvadmin/py/mantis/port_areas.py
+BK=/home/srvadmin/py/backup-20261118-023926
+cp -a $BK/code/sanctions.py /home/srvadmin/py/mantis/sanctions.py
 cp -a $BK/code/main.py /home/srvadmin/py/mantis/main.py
-cp -a $BK/code/mantis_overview.py /home/srvadmin/py/mantis/mantis_overview.py
 cp -a $BK/static/swagger.json /home/srvadmin/py/mantis/static/swagger.json
+rm -f /home/srvadmin/py/mantis/ship_position_attach.py
 sudo systemctl restart ais_mantis_api
 ```
 
 ---
 
-## 8. Remaining limitations (not completed)
+## 9. Status
 
-| Item | Status |
+| Item | Result |
 |------|--------|
-| Frontend display of new fields | **Pending** |
-| Official anchorage-boundary validation | **Pending** |
-| Exclusion-policy product decisions | **Pending** |
-| Exact total time stationary | **Not available** without new persistence |
-| Authenticated live payload inspection | **Not done** this session |
-
----
-
-## 9. Decision
-
-| Item | Status |
-|------|--------|
+| Build + tests | **Complete** |
+| Commit / push | **Complete** (`4e0a5f8`) |
 | Deploy | **Complete** on srv-01 `ais_mantis_api` |
-| Push | **Complete** to `origin/main` |
-| Rollback | Not needed |
-| GO for continued API use | **GO** — treat duration as elapsed-since-confirmation; UI work separate |
+| HTTP JWT smoke | **Skipped** (no existing JWT; no mint) |
