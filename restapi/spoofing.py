@@ -305,19 +305,35 @@ def load_teleport_hits(
     # detection sees one row per second/position. Open fleet scans leave it off
     # unless SPOOF_CH_LIMIT_BY=1 (see module docstring / report).
     use_limit_by = SPOOF_CH_LIMIT_BY or bool(mmsi_list)
+    mmsi_filter = _mmsi_in_clause(mmsi_list)
+    query_kwargs: dict[str, Any] = {}
+    # Keep large MMSI lists below ClickHouse max_query_size (262,144 bytes).
+    # Use external data because pnav.ais_position is ordered by ts only;
+    # splitting by MMSI would make every batch rescan the same time range.
+    if len(mmsi_filter) > 100_000:
+        from clickhouse_connect.driver.external import ExternalData
+
+        valid = [int(m) for m in mmsi_list if is_valid_ship_mmsi(m)]
+        mmsi_filter = "AND mmsi IN (SELECT mmsi FROM teleport_mmsis)"
+        query_kwargs["external_data"] = ExternalData(
+            file_name="teleport_mmsis",
+            data=("\n".join(str(m) for m in valid) + "\n").encode("ascii"),
+            fmt="TabSeparated",
+            structure="mmsi Int32",
+        )
     params = dict(
         date_from=f"'{_ch_literal_ts(date_from)}'",
         date_to=f"'{_ch_literal_ts(date_to)}'",
-        mmsi_filter=_mmsi_in_clause(mmsi_list),
+        mmsi_filter=mmsi_filter,
         limit_by=_LIMIT_BY_SQL if use_limit_by else "",
     )
     frames: list[pd.DataFrame] = []
-    result = client.query(TELEPORT_HIT_SQL.format(**params))
+    result = client.query(TELEPORT_HIT_SQL.format(**params), **query_kwargs)
     if result.result_rows:
         frames.append(pd.DataFrame(result.result_rows, columns=result.column_names))
     # Short-gap far jumps → bad_position_data. Only with an MMSI list + LIMIT 1 BY.
     if mmsi_list and use_limit_by:
-        result = client.query(SHORT_GAP_HIT_SQL.format(**params))
+        result = client.query(SHORT_GAP_HIT_SQL.format(**params), **query_kwargs)
         if result.result_rows:
             frames.append(pd.DataFrame(result.result_rows, columns=result.column_names))
     if not frames:
