@@ -8,6 +8,7 @@ from the official consolidated XML.
 
   python3 backend/ofac_cons_ingest.py
   python3 backend/ofac_cons_ingest.py --dry-run
+  python3 backend/ofac_cons_ingest.py --force
 
 This list is mostly companies and people. Zero vessels is valid today.
 """
